@@ -1,5 +1,6 @@
 import os
 import time
+import psutil
 import fitz
 from concurrent.futures import ProcessPoolExecutor, as_completed  
 from tqdm import tqdm  
@@ -7,6 +8,10 @@ from pages import find_report_pages
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 REPORTS_DIR =  os.path.join(BASE_DIR, 'reports')
+# Получаем количество ЧЕСТНЫХ физических ядер (без учета Hyper-Threading)
+physical_cores = psutil.cpu_count(logical=False) or 1
+# Задаем формулу: физические ядра минус 1 (но не меньше 1 процесса)
+max_workers = max(1, physical_cores - 1)
 
 def get_total_pages_with_fitz(pdf_path: str) -> int | None:
     """Быстрое получение количества страниц штатными средствами Fitz."""
@@ -48,7 +53,7 @@ def process_all_pdf_files_parallel(directory_path: str) -> None:
         return
     
     print(f"Найдено PDF‑файлов: {len(pdf_files)}")
-    print("Запуск параллельной обработки на всех ядрах процессора...")
+    print(f"Запуск параллельной обработки на {max_workers} ядрах процессора...")
     print("-" * 50)
     
     start_total_time = time.perf_counter()
@@ -56,8 +61,8 @@ def process_all_pdf_files_parallel(directory_path: str) -> None:
     # Сюда мы будем собирать результаты, чтобы вывести их в конце
     # и не «рвать» анимацию прогресс-бара постоянными print() в процессе работы
     final_results = []
-
-    with ProcessPoolExecutor() as executor:
+    
+    with ProcessPoolExecutor(max_workers=max_workers) as executor:
         # 1. Отправляем все задачи в пул (они начинают выполняться параллельно)
         future_to_pdf = {
             executor.submit(process_single_file, pdf_file, directory_path): pdf_file 
@@ -76,7 +81,7 @@ def process_all_pdf_files_parallel(directory_path: str) -> None:
                     failed_pdf = future_to_pdf[future]
                     final_results.append((failed_pdf, f"Процесс завершился сбоем: {exc}", 0.0))
                 
-                # Обновляем прогресс-бар (+1 файл готов)
+                # Обновляем прогресс-бар 
                 pbar.update(1)
             
     # 3. Красивый финальный вывод отчета после того, как прогресс-бар дошел до 100%
@@ -92,6 +97,7 @@ def process_all_pdf_files_parallel(directory_path: str) -> None:
             for report_name, page in result.items():
                 page_str = f"Страница {page}" if page is not None else "Не найден"
                 print(f"  {report_name}: {page_str}")
+        
                 
         print(f"Время обработки файла: {file_duration:.2f} сек.")
         print("-" * 30)
