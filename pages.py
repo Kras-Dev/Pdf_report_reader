@@ -121,58 +121,48 @@ def detect_report_type(text: str, report_map: dict) -> str | None:
     return None
 
 
-def find_report_pages(pdf_path: str, max_pages: int = None) -> dict:
+def find_report_pages(doc: fitz.Document, file_name: str, max_pages: int = None) -> dict:
     """Бизнес-логика поиска страниц отчетов (Облегченная версия)."""
     report_map = {
         "Бухгалтерский баланс": None,
         "Отчет о финансовых результатах": None,
         "Отчет о движении денежных средств": None,
         "Пояснения к бухгалтерскому балансу": None
-    }
+    }    
+
+    logger.info(f"Запуск сканирования для файла: {file_name}")
+
     
-    
+    pages_to_scan = min(max_pages, len(doc)) if max_pages else len(doc)
 
-    logger.info(f"Запуск сканирования для файла: {os.path.basename(pdf_path)}")
+    for page_idx in range(pages_to_scan):
+        page_number = page_idx + 1
+        
+        try:
+            raw_text = extract_text_from_page(doc.load_page(page_idx), doc, page_number)
+            clean_text = raw_text.lower()
 
-    with fitz.open(pdf_path) as doc:
-        pages_to_scan = min(max_pages, len(doc)) if max_pages else len(doc)
+            # Вынесли проверку структуры
+            if not is_valid_financial_table(clean_text) and "пояснения" not in clean_text:
+                continue
 
-        for page_idx in range(pages_to_scan):
-            page_number = page_idx + 1
+            # Вынесли классификацию текста
+            report_type = detect_report_type(clean_text, report_map)
             
-            try:
-                raw_text = extract_text_from_page(doc.load_page(page_idx), doc, page_number)
-                clean_text = raw_text.lower()
-
-                # Вынесли проверку структуры
-                if not is_valid_financial_table(clean_text):
-                    continue
-
-                # Вынесли классификацию текста
-                report_type = detect_report_type(clean_text, report_map)
-                
-                if report_type:
-                    report_map[report_type] = page_number
-                    logger.info(f"[НАЙДЕНО] {report_type} на странице: {page_number}")
-                    
-                    # # === ВОТ СЮДА ВСТАВЛЯЕМ ВЫВОД СТРАНИЦЫ ===
-                    # print("\n" + "="*50)
-                    # print(f"--- ДАМП ТЕКСТА СТРАНИЦЫ {page_number} ({report_type}) ---")
-                    # print("="*50)
-                    # print(raw_text)  # Выводим оригинальный текст со всеми переносами и регистром
-                    # print("="*50 + "\n", flush=True)
-                    # # ========================================
-                                        
-                    if report_type == "Пояснения к бухгалтерскому балансу":
-                        logger.info("[СТОП-МАРКЕР] Разведка завершена досрочно.")
-                        break
-
-                if all(val is not None for val in report_map.values()):
-                    logger.info("Все целевые страницы успешно найдены. Прерываем сканирование.")
+            if report_type:
+                report_map[report_type] = page_number
+                logger.info(f"[НАЙДЕНО] {report_type} на странице: {page_number}")
+                                    
+                if report_type == "Пояснения к бухгалтерскому балансу":
+                    logger.info("[СТОП-МАРКЕР] Разведка завершена досрочно.")
                     break
 
-            except Exception as e:
-                logger.warning(f"Ошибка при обработке страницы {page_number}: {e}")
+            if all(val is not None for val in report_map.values()):
+                logger.info("Все целевые страницы успешно найдены. Прерываем сканирование.")
+                break
+
+        except Exception as e:
+            logger.warning(f"Ошибка при обработке страницы {page_number}: {e}")
 
     return report_map
 

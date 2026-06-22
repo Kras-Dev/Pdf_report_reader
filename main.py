@@ -18,17 +18,18 @@ def get_total_pages_with_fitz(pdf_path: str) -> int | None:
         return None
     
 def process_single_file(pdf_file: str, directory_path: str) -> tuple[str, dict | str, float]:
-    """Функция обработки одного файла, которая будет выполняться в отдельном процессе."""
+    """Функция обработки одного файла, которая выполняется в отдельном процессе."""
     pdf_path = os.path.join(directory_path, pdf_file)
     start_file_time = time.perf_counter()
     
     try:
-        # Быстро смотрим количество страниц
+        # Открываем файл ОДИН раз внутри целевого процесса
         with fitz.open(pdf_path) as doc:
             total_pages = len(doc)
             
-        # Запускаем ваш тяжелый поиск (внутри него Tesseract)
-        result = find_report_pages(pdf_path, max_pages=total_pages)
+            # Передаем сам открытый объект doc вместо строки пути
+            result = find_report_pages(doc, pdf_file, max_pages=total_pages)
+            
         file_duration = time.perf_counter() - start_file_time
         return pdf_file, result, file_duration
     except Exception as e:
@@ -98,6 +99,8 @@ def process_all_pdf_files_parallel(directory_path: str) -> None:
     total_duration = time.perf_counter() - start_total_time
     print(f"\n[ГОТОВО] Все файлы обработаны параллельно.")
     print(f"Общее время выполнения сессии: {total_duration:.2f} сек.")
+    
+    
 
 def main():
     if not os.path.exists(REPORTS_DIR):
